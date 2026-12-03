@@ -1,0 +1,17 @@
+node_modules
+.next
+out
+dist
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+storage
+*.key
+*.pem
+*.p12
+coverage
+.vitest
+tsconfig.tsbuildinfo
+npm-debug.log*

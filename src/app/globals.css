@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+:root {
+  --vault-bg: #f3f7fb;
+  --vault-surface: #ffffff;
+  --vault-fg: #0f172a;
+  --vault-muted: #64748b;
+  --vault-border: #e2e8f0;
+  --vault-accent: #1d63dc;
+  --vault-accent-hover: #1652b8;
+  --vault-accent-soft: #eff6ff;
+}
+
+html,
+body {
+  background-color: var(--vault-bg);
+  color: var(--vault-fg);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono-code {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* Native HTML <progress> styled cleanly via external CSS (zero inline styles) */
+progress.aegis-progress {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 100%;
+  height: 6px;
+  border: none;
+  border-radius: 9999px;
+  overflow: hidden;
+  background-color: #e2e8f0;
+}
+
+progress.aegis-progress::-webkit-progress-bar {
+  background-color: #e2e8f0;
+  border-radius: 9999px;
+}
+
+progress.aegis-progress::-webkit-progress-value {
+  background-color: #1d63dc;
+  border-radius: 9999px;
+  transition: width 250ms ease;
+}
+
+progress.aegis-progress::-moz-progress-bar {
+  background-color: #1d63dc;
+  border-radius: 9999px;
+}

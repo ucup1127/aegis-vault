@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.*
+.yarn/*
+
+# Next.js build output
+.next/
+out/
+build/
+dist/
+
+# Environment & secrets (STRICT)
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Local encrypted vault storage (STRICT)
+storage/
+
+# Testing & coverage
+coverage/
+.vitest/
+
+# TypeScript & IDE
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store
+Thumbs.db

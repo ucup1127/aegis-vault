@@ -1,0 +1,74 @@
+services:
+  vault-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: aegis-vault-app
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DEMO_MODE: ${DEMO_MODE:-false}
+    ports:
+      - "127.0.0.1:3050:3000"
+    volumes:
+      - vault_blobs:/app/storage/blobs
+    depends_on:
+      vault-db:
+        condition: service_healthy
+      vault-redis:
+        condition: service_healthy
+    networks:
+      - internal_net
+      - proxy_net
+
+  vault-db:
+    image: postgres:16-alpine
+    container_name: aegis-vault-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-aegis}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_pg_password}
+      POSTGRES_DB: ${POSTGRES_DB:-aegis_vault}
+    volumes:
+      - vault_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-aegis} -d $${POSTGRES_DB:-aegis_vault}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - internal_net
+
+  vault-redis:
+    image: redis:7-alpine
+    container_name: aegis-vault-redis
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-change_me_redis_password}
+    command:
+      - sh
+      - -c
+      - redis-server --requirepass "$${REDIS_PASSWORD:-change_me_redis_password}" --appendonly yes
+    volumes:
+      - vault_redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$${REDIS_PASSWORD:-change_me_redis_password}\" ping | grep PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - internal_net
+
+networks:
+  internal_net:
+    driver: bridge
+    internal: true
+  proxy_net:
+    driver: bridge
+
+volumes:
+  vault_blobs:
+  vault_pgdata:
+  vault_redisdata:
