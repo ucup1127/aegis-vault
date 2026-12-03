@@ -11,6 +11,11 @@ import { UploadModal, type VaultCategory } from "@/components/UploadModal";
 import { useVault } from "@/context/VaultContext";
 import { decryptBlob, decryptText } from "@/core/client-crypto";
 import {
+  deleteDemoDocument,
+  ensureDemoInitialized,
+  getDemoEncryptedBlob,
+} from "@/lib/demo-storage";
+import {
   base64ToArrayBuffer,
   formatBytes,
   formatCountdownMmSs,
@@ -53,7 +58,13 @@ const CATEGORY_LABELS: Record<VaultCategory, string> = {
 
 export default function VaultDashboardPage() {
   const router = useRouter();
-  const { passphrase, isUnlocked, remainingLockSeconds, lockVault } = useVault();
+  const {
+    passphrase,
+    isUnlocked,
+    isDemoSession,
+    remainingLockSeconds,
+    lockVault,
+  } = useVault();
 
   const [documents, setDocuments] = useState<DecryptedVaultDocument[]>([]);
   const [auditLogs, setAuditLogs] = useState<VaultAuditLogItem[]>([]);
@@ -78,27 +89,38 @@ export default function VaultDashboardPage() {
     setErrorMessage(null);
 
     try {
-      const response = await fetch("/api/vault/documents", {
-        method: "GET",
-        credentials: "same-origin",
-      });
+      let rawDocs: RawVaultDocument[] = [];
+      let rawLogs: VaultAuditLogItem[] = [];
 
-      if (response.status === 401) {
-        await handleUnauthorized();
-        return;
+      if (isDemoSession) {
+        const demoState = await ensureDemoInitialized(passphrase);
+        rawDocs = demoState.documents;
+        rawLogs = demoState.auditLogs;
+      } else {
+        const response = await fetch("/api/vault/documents", {
+          method: "GET",
+          credentials: "same-origin",
+        });
+
+        if (response.status === 401) {
+          await handleUnauthorized();
+          return;
+        }
+
+        if (!response.ok) {
+          throw new Error("Failed to load vault documents.");
+        }
+
+        const data = (await response.json()) as {
+          documents: RawVaultDocument[];
+          auditLogs: VaultAuditLogItem[];
+        };
+        rawDocs = data.documents;
+        rawLogs = data.auditLogs;
       }
-
-      if (!response.ok) {
-        throw new Error("Failed to load vault documents.");
-      }
-
-      const data = (await response.json()) as {
-        documents: RawVaultDocument[];
-        auditLogs: VaultAuditLogItem[];
-      };
 
       const decryptedDocs = await Promise.all(
-        data.documents.map(async (doc): Promise<DecryptedVaultDocument> => {
+        rawDocs.map(async (doc): Promise<DecryptedVaultDocument> => {
           try {
             const encryptedBuf = base64ToArrayBuffer(doc.encryptedTitle);
             const title = await decryptText(encryptedBuf, passphrase);
@@ -118,13 +140,13 @@ export default function VaultDashboardPage() {
       );
 
       setDocuments(decryptedDocs);
-      setAuditLogs(data.auditLogs);
+      setAuditLogs(rawLogs);
     } catch {
       setErrorMessage("Unable to fetch or decrypt your vault documents.");
     } finally {
       setIsLoading(false);
     }
-  }, [passphrase, handleUnauthorized]);
+  }, [passphrase, isDemoSession, handleUnauthorized]);
 
   useEffect(() => {
     if (!isUnlocked || !passphrase) {
@@ -152,21 +174,33 @@ export default function VaultDashboardPage() {
     setErrorMessage(null);
 
     try {
-      const response = await fetch(`/api/vault/documents/${doc.id}/download`, {
-        method: "GET",
-        credentials: "same-origin",
-      });
+      let encryptedBuffer: ArrayBuffer;
 
-      if (response.status === 401) {
-        await handleUnauthorized();
-        return;
+      if (isDemoSession) {
+        const demoBlob = getDemoEncryptedBlob(doc.id);
+        if (!demoBlob) throw new Error("Demo blob not found.");
+        encryptedBuffer = demoBlob;
+      } else {
+        const response = await fetch(
+          `/api/vault/documents/${doc.id}/download`,
+          {
+            method: "GET",
+            credentials: "same-origin",
+          }
+        );
+
+        if (response.status === 401) {
+          await handleUnauthorized();
+          return;
+        }
+
+        if (!response.ok) {
+          throw new Error("Download request failed.");
+        }
+
+        encryptedBuffer = await response.arrayBuffer();
       }
 
-      if (!response.ok) {
-        throw new Error("Download request failed.");
-      }
-
-      const encryptedBuffer = await response.arrayBuffer();
       const decryptedBuffer = await decryptBlob(encryptedBuffer, passphrase);
       const blob = new Blob([decryptedBuffer], { type: doc.mimeType });
       const downloadUrl = URL.createObjectURL(blob);
@@ -201,6 +235,12 @@ export default function VaultDashboardPage() {
     setErrorMessage(null);
 
     try {
+      if (isDemoSession) {
+        deleteDemoDocument(doc.id);
+        await fetchAndDecryptVault();
+        return;
+      }
+
       const response = await fetch(`/api/vault/documents/${doc.id}`, {
         method: "DELETE",
         credentials: "same-origin",
@@ -223,7 +263,6 @@ export default function VaultDashboardPage() {
     }
   };
 
-  // Strict Zero-Knowledge guard when volatile RAM key is absent
   if (!isUnlocked || !passphrase) {
     return (
       <main className="flex min-h-screen flex-col items-center justify-center bg-[#F3F7FB] px-4">
@@ -287,6 +326,12 @@ export default function VaultDashboardPage() {
                 Personal Vault
               </span>
             </div>
+
+            {isDemoSession && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-[#EFF6FF] px-3 py-1 text-xs font-medium text-[#1D63DC]">
+                Portfolio Sandbox Mode
+              </span>
+            )}
 
             <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/80 bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
@@ -488,11 +533,14 @@ export default function VaultDashboardPage() {
                         </span>
                         <span>•</span>
                         <span>
-                          {new Date(doc.createdAt).toLocaleDateString(undefined, {
-                            year: "numeric",
-                            month: "short",
-                            day: "numeric",
-                          })}
+                          {new Date(doc.createdAt).toLocaleDateString(
+                            undefined,
+                            {
+                              year: "numeric",
+                              month: "short",
+                              day: "numeric",
+                            }
+                          )}
                         </span>
                       </div>
 
@@ -571,6 +619,7 @@ export default function VaultDashboardPage() {
       <UploadModal
         isOpen={isUploadOpen}
         passphrase={passphrase}
+        isDemoSession={isDemoSession}
         onClose={() => setIsUploadOpen(false)}
         onUploaded={fetchAndDecryptVault}
         onUnauthorized={handleUnauthorized}
@@ -579,6 +628,7 @@ export default function VaultDashboardPage() {
       <PreviewModal
         target={previewTarget}
         passphrase={passphrase}
+        isDemoSession={isDemoSession}
         onClose={() => setPreviewTarget(null)}
         onUnauthorized={handleUnauthorized}
       />

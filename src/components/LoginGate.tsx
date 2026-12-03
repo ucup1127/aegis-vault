@@ -1,19 +1,35 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { DemoTotpWidget } from "@/components/DemoTotpWidget";
 import { useVault } from "@/context/VaultContext";
+import {
+  CLIENT_TOTP_CODE_LENGTH,
+  CLIENT_TOTP_STEP_SECONDS,
+  generateClientTotpCode,
+} from "@/core/client-totp";
+import { DEMO_DEFAULT_PASSWORD, DEMO_DEFAULT_TOTP_SECRET } from "@/lib/env";
 
 export function LoginGate() {
   const router = useRouter();
   const { unlockVault } = useVault();
 
+  const [isDemoQuery, setIsDemoQuery] = useState<boolean>(
+    process.env.NEXT_PUBLIC_DEMO_MODE === "true"
+  );
   const [password, setPassword] = useState<string>("");
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [totpCode, setTotpCode] = useState<string>("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("demo") === "1" || params.get("demo") === "true") {
+      setIsDemoQuery(true);
+    }
+  }, []);
 
   const handleFillDemo = (demoPassword: string, demoCode: string) => {
     setPassword(demoPassword);
@@ -35,6 +51,26 @@ export function LoginGate() {
 
     setIsSubmitting(true);
     try {
+      if (isDemoQuery) {
+        const expectedCode = await generateClientTotpCode(
+          DEMO_DEFAULT_TOTP_SECRET,
+          CLIENT_TOTP_CODE_LENGTH,
+          CLIENT_TOTP_STEP_SECONDS,
+          Date.now()
+        );
+        if (password !== DEMO_DEFAULT_PASSWORD || cleanedTotp !== expectedCode) {
+          setErrorMessage(
+            "Invalid demo credentials. Use the Auto-Fill button in the Sandbox Demo card below."
+          );
+          return;
+        }
+        unlockVault(password, true);
+        setPassword("");
+        setTotpCode("");
+        router.push("/vault");
+        return;
+      }
+
       const response = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -59,13 +95,14 @@ export function LoginGate() {
               : payload.error || "Too many failed attempts. Please try again later."
           );
         } else {
-          setErrorMessage(payload.error || "Invalid credentials. Please try again.");
+          setErrorMessage(
+            payload.error || "Invalid credentials. Please try again."
+          );
         }
         return;
       }
 
-      // Store Master Passphrase strictly in React in-memory context
-      unlockVault(password);
+      unlockVault(password, false);
       setPassword("");
       setTotpCode("");
       router.push("/vault");
@@ -97,7 +134,7 @@ export function LoginGate() {
               </svg>
             </div>
             <h1 className="mt-4 text-2xl font-semibold tracking-tight text-[#0F172A]">
-              Personal Vault
+              {isDemoQuery ? "Personal Vault (Demo)" : "Personal Vault"}
             </h1>
             <p className="mt-1 text-sm text-[#64748B]">
               End-to-end encrypted document storage
@@ -209,7 +246,10 @@ export function LoginGate() {
           </form>
         </section>
 
-        <DemoTotpWidget onFillDemoCredentials={handleFillDemo} />
+        <DemoTotpWidget
+          visible={isDemoQuery}
+          onFillDemoCredentials={handleFillDemo}
+        />
 
         <p className="text-center text-xs text-[#64748B]">
           Keys are derived locally via PBKDF2 and held only in browser memory.

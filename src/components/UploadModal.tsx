@@ -2,6 +2,7 @@
 
 import { useState, type ChangeEvent, type DragEvent, type FormEvent } from "react";
 import { encryptBlob, encryptText } from "@/core/client-crypto";
+import { addDemoDocument } from "@/lib/demo-storage";
 import { arrayBufferToBase64, formatBytes } from "@/lib/encoding";
 
 export type VaultCategory = "IDENTITY" | "FINANCIAL" | "ACADEMIC" | "OTHER";
@@ -17,6 +18,7 @@ const ALLOWED_MIME_TYPES = new Set([
 interface UploadModalProps {
   isOpen: boolean;
   passphrase: string;
+  isDemoSession?: boolean;
   onClose: () => void;
   onUploaded: () => Promise<void>;
   onUnauthorized: () => Promise<void>;
@@ -25,6 +27,7 @@ interface UploadModalProps {
 export function UploadModal({
   isOpen,
   passphrase,
+  isDemoSession = false,
   onClose,
   onUploaded,
   onUnauthorized,
@@ -134,6 +137,22 @@ export function UploadModal({
       ]);
 
       const encryptedTitleB64 = arrayBufferToBase64(encryptedTitleBuffer);
+
+      if (isDemoSession) {
+        setStatusMessage("Saving encrypted blob to browser sandbox...");
+        await addDemoDocument({
+          encryptedBlobBuffer: encryptedFileBuffer,
+          encryptedTitleB64,
+          category,
+          mimeType: selectedFile.type,
+          fileSize: selectedFile.size,
+          expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+        });
+        resetForm();
+        await onUploaded();
+        onClose();
+        return;
+      }
 
       setStatusMessage("Uploading encrypted file...");
       const formData = new FormData();

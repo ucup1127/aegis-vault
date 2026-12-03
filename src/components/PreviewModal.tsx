@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { decryptBlob } from "@/core/client-crypto";
+import { getDemoEncryptedBlob } from "@/lib/demo-storage";
 import { formatBytes } from "@/lib/encoding";
 
 export interface PreviewTarget {
@@ -14,6 +15,7 @@ export interface PreviewTarget {
 interface PreviewModalProps {
   target: PreviewTarget | null;
   passphrase: string;
+  isDemoSession?: boolean;
   onClose: () => void;
   onUnauthorized: () => Promise<void>;
 }
@@ -21,6 +23,7 @@ interface PreviewModalProps {
 export function PreviewModal({
   target,
   passphrase,
+  isDemoSession = false,
   onClose,
   onUnauthorized,
 }: PreviewModalProps) {
@@ -44,24 +47,35 @@ export function PreviewModal({
       setObjectUrl(null);
 
       try {
-        const response = await fetch(
-          `/api/vault/documents/${target.id}/download`,
-          {
-            method: "GET",
-            credentials: "same-origin",
+        let encryptedBuffer: ArrayBuffer;
+
+        if (isDemoSession) {
+          const demoBlob = getDemoEncryptedBlob(target.id);
+          if (!demoBlob) {
+            throw new Error("Demo blob missing.");
           }
-        );
+          encryptedBuffer = demoBlob;
+        } else {
+          const response = await fetch(
+            `/api/vault/documents/${target.id}/download`,
+            {
+              method: "GET",
+              credentials: "same-origin",
+            }
+          );
 
-        if (response.status === 401) {
-          await onUnauthorized();
-          return;
+          if (response.status === 401) {
+            await onUnauthorized();
+            return;
+          }
+
+          if (!response.ok) {
+            throw new Error("Failed to fetch encrypted blob from server.");
+          }
+
+          encryptedBuffer = await response.arrayBuffer();
         }
 
-        if (!response.ok) {
-          throw new Error("Failed to fetch encrypted blob from server.");
-        }
-
-        const encryptedBuffer = await response.arrayBuffer();
         const decryptedBuffer = await decryptBlob(encryptedBuffer, passphrase);
         const blob = new Blob([decryptedBuffer], { type: target.mimeType });
         createdUrl = URL.createObjectURL(blob);
@@ -93,7 +107,7 @@ export function PreviewModal({
         URL.revokeObjectURL(createdUrl);
       }
     };
-  }, [target, passphrase, onUnauthorized]);
+  }, [target, passphrase, isDemoSession, onUnauthorized]);
 
   if (!target) {
     return null;

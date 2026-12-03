@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
+import { clearDemoStorage } from "@/lib/demo-storage";
 
 export const AUTO_LOCK_IDLE_SECONDS = 600; // 10 minutes
 
@@ -17,8 +18,9 @@ interface VaultContextValue {
   /** Zero-knowledge passphrase held exclusively in React memory (never persisted). */
   passphrase: string | null;
   isUnlocked: boolean;
+  isDemoSession: boolean;
   remainingLockSeconds: number;
-  unlockVault: (secretPassphrase: string) => void;
+  unlockVault: (secretPassphrase: string, demoMode?: boolean) => void;
   lockVault: (redirectToLogin?: boolean) => Promise<void>;
   touchActivity: () => void;
 }
@@ -28,6 +30,7 @@ const VaultContext = createContext<VaultContextValue | null>(null);
 export function VaultProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [passphrase, setPassphrase] = useState<string | null>(null);
+  const [isDemoSession, setIsDemoSession] = useState<boolean>(false);
   const [remainingLockSeconds, setRemainingLockSeconds] = useState<number>(
     AUTO_LOCK_IDLE_SECONDS
   );
@@ -39,21 +42,35 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     setRemainingLockSeconds(AUTO_LOCK_IDLE_SECONDS);
   }, []);
 
-  const unlockVault = useCallback((secretPassphrase: string) => {
-    lastActivityRef.current = Date.now();
-    lockingRef.current = false;
-    setPassphrase(secretPassphrase);
-    setRemainingLockSeconds(AUTO_LOCK_IDLE_SECONDS);
-  }, []);
+  const unlockVault = useCallback(
+    (secretPassphrase: string, demoMode: boolean = false) => {
+      lastActivityRef.current = Date.now();
+      lockingRef.current = false;
+      setPassphrase(secretPassphrase);
+      setIsDemoSession(demoMode);
+      setRemainingLockSeconds(AUTO_LOCK_IDLE_SECONDS);
+    },
+    []
+  );
 
   const lockVault = useCallback(
     async (redirectToLogin: boolean = true) => {
       if (lockingRef.current) return;
       lockingRef.current = true;
 
-      // Immediately clear passphrase from RAM before any network call
+      const wasDemo = isDemoSession;
       setPassphrase(null);
+      setIsDemoSession(false);
       setRemainingLockSeconds(0);
+
+      if (wasDemo) {
+        clearDemoStorage();
+        lockingRef.current = false;
+        if (redirectToLogin) {
+          router.replace("/?demo=1");
+        }
+        return;
+      }
 
       try {
         await fetch("/api/auth/logout", {
@@ -69,7 +86,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [router]
+    [isDemoSession, router]
   );
 
   useEffect(() => {
@@ -79,7 +96,6 @@ export function VaultProvider({ children }: { children: ReactNode }) {
 
     const handleActivity = () => {
       const now = Date.now();
-      // Throttle activity updates to at most once every 2 seconds
       if (now - lastActivityRef.current >= 2000) {
         lastActivityRef.current = now;
         setRemainingLockSeconds(AUTO_LOCK_IDLE_SECONDS);
@@ -97,7 +113,9 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     }
 
     const timer = window.setInterval(() => {
-      const elapsedSec = Math.floor((Date.now() - lastActivityRef.current) / 1000);
+      const elapsedSec = Math.floor(
+        (Date.now() - lastActivityRef.current) / 1000
+      );
       const remaining = Math.max(0, AUTO_LOCK_IDLE_SECONDS - elapsedSec);
       setRemainingLockSeconds(remaining);
 
@@ -119,6 +137,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       value={{
         passphrase,
         isUnlocked: passphrase !== null,
+        isDemoSession,
         remainingLockSeconds,
         unlockVault,
         lockVault,

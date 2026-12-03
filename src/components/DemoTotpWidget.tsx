@@ -10,11 +10,14 @@ import {
 import { DEMO_DEFAULT_PASSWORD, DEMO_DEFAULT_TOTP_SECRET } from "@/lib/env";
 
 interface DemoTotpWidgetProps {
+  visible: boolean;
   onFillDemoCredentials: (password: string, totpCode: string) => void;
 }
 
-export function DemoTotpWidget({ onFillDemoCredentials }: DemoTotpWidgetProps) {
-  const isPublicDemoEnabled = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
+export function DemoTotpWidget({
+  visible,
+  onFillDemoCredentials,
+}: DemoTotpWidgetProps) {
   const [code, setCode] = useState<string>("--------");
   const [remainingSeconds, setRemainingSeconds] = useState<number>(
     CLIENT_TOTP_STEP_SECONDS
@@ -22,7 +25,7 @@ export function DemoTotpWidget({ onFillDemoCredentials }: DemoTotpWidgetProps) {
   const [copied, setCopied] = useState<boolean>(false);
 
   useEffect(() => {
-    if (!isPublicDemoEnabled) {
+    if (!visible) {
       return;
     }
 
@@ -58,9 +61,9 @@ export function DemoTotpWidget({ onFillDemoCredentials }: DemoTotpWidgetProps) {
       cancelled = true;
       window.clearInterval(interval);
     };
-  }, [isPublicDemoEnabled]);
+  }, [visible]);
 
-  if (!isPublicDemoEnabled) {
+  if (!visible) {
     return null;
   }
 
@@ -107,7 +110,7 @@ export function DemoTotpWidget({ onFillDemoCredentials }: DemoTotpWidgetProps) {
             disabled={code.includes("-")}
             className="rounded-xl border border-blue-200 bg-[#EFF6FF] px-3 py-1.5 text-xs font-medium text-[#1D63DC] transition-colors hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Auto-Fill Passphrase
+            Auto-Fill Credentials
           </button>
         </div>
 
