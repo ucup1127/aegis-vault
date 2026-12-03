@@ -11,13 +11,15 @@ import {
 } from "@/core/client-totp";
 import { DEMO_DEFAULT_PASSWORD, DEMO_DEFAULT_TOTP_SECRET } from "@/lib/env";
 
-export function LoginGate() {
+interface LoginGateProps {
+  initialDemoMode?: boolean;
+}
+
+export function LoginGate({ initialDemoMode = false }: LoginGateProps) {
   const router = useRouter();
   const { unlockVault } = useVault();
 
-  const [isDemoQuery, setIsDemoQuery] = useState<boolean>(
-    process.env.NEXT_PUBLIC_DEMO_MODE === "true"
-  );
+  const [isDemoQuery, setIsDemoQuery] = useState<boolean>(initialDemoMode);
   const [password, setPassword] = useState<string>("");
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [totpCode, setTotpCode] = useState<string>("");
